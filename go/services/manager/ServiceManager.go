@@ -18,6 +18,7 @@ package manager
 
 import (
 	"bytes"
+	"fmt"
 	"reflect"
 	"strconv"
 	"sync"
@@ -81,6 +82,10 @@ func (this *ServiceManager) Handle(pb ifs.IElements, action ifs.Action, msg *ifs
 		return object.NewError("Handle: message cannot be nil")
 	}
 	err := vnic.Resources().Security().CanDoAction(vnic, action, pb, vnic.Resources().SysConfig().LocalUuid, msg.AAAId())
+	if msg.ServiceName() == "Events" {
+		fmt.Println("DEBUG-EVT l8services Handle alias=", vnic.Resources().SysConfig().LocalAlias, "action=", action,
+			"source=", msg.Source(), "aaaId=", msg.AAAId(), "canDoErr=", err)
+	}
 	if err != nil {
 		return object.NewError(err.Error())
 	}
@@ -124,6 +129,9 @@ func (this *ServiceManager) Handle(pb ifs.IElements, action ifs.Action, msg *ifs
 		return this.trManager.Run(msg, vnic)
 	}
 	resp := this.handle(h, pb, action, msg, vnic)
+	if msg.ServiceName() == "Events" && resp != nil {
+		fmt.Println("DEBUG-EVT l8services Handle result alias=", vnic.Resources().SysConfig().LocalAlias, "err=", resp.Error())
+	}
 	scope := vnic.Resources().Security().ScopeView(vnic, resp, vnic.Resources().SysConfig().LocalUuid, msg.AAAId())
 	if scope != nil {
 		return scope
