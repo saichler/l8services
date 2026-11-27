@@ -42,14 +42,6 @@ func NewRequest(vnic ifs.IVNic) *Requests {
 	return rq
 }
 
-// addOne registers a new pending request for the target node.
-func (this *Requests) addOne(target string) {
-	this.cond.L.Lock()
-	defer this.cond.L.Unlock()
-	this.pending[target] = ""
-	this.count++
-}
-
 // reportError records an error for a target and decrements the pending count.
 // Broadcasts when all requests have completed.
 func (this *Requests) reportError(target string, err error) {
@@ -81,8 +73,6 @@ func (this *Requests) reportResult(target string, tr *l8services.L8Transaction) 
 // requestFromPeer sends a transaction request to a single peer node.
 // For replication, it clones the message and sets replica information.
 func (this *Requests) requestFromPeer(msg *ifs.Message, target string, isReplicate bool, replicateNum byte) {
-	this.addOne(target)
-
 	if isReplicate {
 		clone := msg.Clone()
 		clone.SetTr_Replica(replicateNum)
@@ -109,6 +99,13 @@ func RequestFromPeers(msg *ifs.Message, targets map[string]byte, vnic ifs.IVNic,
 
 	this.cond.L.Lock()
 	defer this.cond.L.Unlock()
+
+	// Register every target before starting any goroutine, so an early reply
+	// cannot drive the count to zero while other requests are still unsent.
+	this.count = len(targets)
+	for target := range targets {
+		this.pending[target] = ""
+	}
 
 	for target, replica := range targets {
 		go this.requestFromPeer(msg, target, isReplicate, replica)
