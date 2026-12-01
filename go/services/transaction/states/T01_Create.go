@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/saichler/l8srlz/go/serialize/object"
 	"github.com/saichler/l8types/go/ifs"
 )
 
@@ -35,6 +36,14 @@ func createTransaction(msg *ifs.Message) {
 func (this *TransactionManager) Create(msg *ifs.Message, vnic ifs.IVNic) ifs.IElements {
 	//Create the new transaction inside the message
 	createTransaction(msg)
+
+	//In service router mode, the leader needs the replica number of the source
+	if isRouted(msg, vnic) {
+		err := setSourceReplica(msg, vnic)
+		if err != nil {
+			return object.NewError(err.Error())
+		}
+	}
 
 	//To Keep the same flow, we are going to forward the transaction to the leader
 	//even if this is the leader

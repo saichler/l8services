@@ -33,7 +33,12 @@ func (this *ServiceTransactions) addTransaction(msg *ifs.Message, vnic ifs.IVNic
 
 // queueTransaction queues a transaction for processing. GET operations are handled
 // immediately without queueing; other operations are added to the queue.
+// In service router mode nothing is queued, and the request is routed.
 func (this *ServiceTransactions) queueTransaction(msg *ifs.Message, vnic ifs.IVNic) ifs.IElements {
+	if isRouted(msg, vnic) {
+		return this.route(msg)
+	}
+
 	if msg.Action() == ifs.GET {
 		return this.internalGet(msg)
 	}

@@ -112,11 +112,23 @@ func (this *ServiceManager) Handle(pb ifs.IElements, action ifs.Action, msg *ifs
 			" area " + strconv.Itoa(int(msg.ServiceArea())))
 	}
 
+	isRouter := states.IsServiceRouter(h)
 	if msg.FailMessage() != "" {
+		if isRouter {
+			// End the Forward that is waiting for this message.
+			vnic.SetResponse(msg, object.NewError(msg.FailMessage()))
+		}
 		return h.Failed(pb, vnic, msg)
 	}
 
-	isStartTransaction := h.TransactionConfig() != nil && msg.Action() < ifs.ElectionRequest && this.GetLeader(msg.ServiceName(), msg.ServiceArea()) != ""
+	isTransaction := h.TransactionConfig() != nil && msg.Action() < ifs.ElectionRequest
+	hasLeader := isTransaction && this.GetLeader(msg.ServiceName(), msg.ServiceArea()) != ""
+	if isTransaction && isRouter && !hasLeader && msg.Tr_State() == ifs.NotATransaction {
+		return object.NewError("No leader for service " + msg.ServiceName() +
+			" area " + strconv.Itoa(int(msg.ServiceArea())))
+	}
+	// A routed request is handled even if this node does not know the leader yet.
+	isStartTransaction := isTransaction && (hasLeader || isRouter)
 	if isStartTransaction {
 		if msg.Tr_State() == ifs.NotATransaction {
 			return this.trManager.Create(msg, vnic)

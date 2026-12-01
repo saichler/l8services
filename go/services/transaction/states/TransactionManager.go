@@ -79,6 +79,9 @@ func (this *TransactionManager) created(msg *ifs.Message, vnic ifs.IVNic) ifs.IE
 // commit processes the commit phase of a transaction.
 func (this *TransactionManager) commit(msg *ifs.Message, vnic ifs.IVNic) ifs.IElements {
 	st := this.transactionsOf(msg, vnic)
+	if isRouted(msg, vnic) {
+		return st.handleRouted(msg)
+	}
 	return st.commitInternal(msg)
 }
 
