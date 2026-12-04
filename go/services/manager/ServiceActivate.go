@@ -61,9 +61,7 @@ func (this *ServiceManager) Activate(sla *ifs.ServiceLevelAgreement, vnic ifs.IV
 
 	if sla.ServiceItem() != nil {
 		vnic.Resources().Registry().Register(sla.ServiceItem())
-		vnic.Resources().Introspector().Decorators().AddPrimaryKeyDecorator(sla.ServiceItem(), sla.PrimaryKeys()...)
-		vnic.Resources().Introspector().Decorators().AddUniqueKeyDecorator(sla.ServiceItem(), sla.UniqueKeys()...)
-		vnic.Resources().Introspector().Decorators().AddNonUniqueKeyDecorator(sla.ServiceItem(), sla.NonUniqueKeys()...)
+		addKeyDecorators(sla, vnic)
 		if sla.AlwaysOverwrite() != nil {
 			for _, alwaysOverwriteAttr := range sla.AlwaysOverwrite() {
 				e := vnic.Resources().Introspector().Decorators().AddAlwayOverwriteDecorator(alwaysOverwriteAttr)
@@ -231,3 +229,23 @@ func serviceNameArea(key string) (string, byte) {
 	return serviceName, byte(i)
 }
 
+// addKeyDecorators gives the service item the SLA's keys. A key the model
+// declares in its .proto stays when the SLA has none or the same one; any
+// other key from the SLA, or a failed registration, stops the service.
+// Unique and non-unique keys are set only when the SLA has them.
+func addKeyDecorators(sla *ifs.ServiceLevelAgreement, vnic ifs.IVNic) {
+	decorators := vnic.Resources().Introspector().Decorators()
+	if err := decorators.AddPrimaryKeyDecorator(sla.ServiceItem(), sla.PrimaryKeys()...); err != nil {
+		panic(err)
+	}
+	if len(sla.UniqueKeys()) > 0 {
+		if err := decorators.AddUniqueKeyDecorator(sla.ServiceItem(), sla.UniqueKeys()...); err != nil {
+			panic(err)
+		}
+	}
+	if len(sla.NonUniqueKeys()) > 0 {
+		if err := decorators.AddNonUniqueKeyDecorator(sla.ServiceItem(), sla.NonUniqueKeys()...); err != nil {
+			panic(err)
+		}
+	}
+}
