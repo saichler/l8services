@@ -36,6 +36,23 @@ func buildHeaders(node *l8reflect.L8Node) []string {
 	return headers
 }
 
+// selectHeaders returns the query's columns that the model can export,
+// in the query's order; with no columns, every exportable attribute.
+func selectHeaders(node *l8reflect.L8Node, columns []string) []string {
+	if len(columns) == 0 {
+		return buildHeaders(node)
+	}
+	var headers []string
+	for _, name := range columns {
+		attr, ok := node.Attributes[name]
+		if !ok || attr.IsStruct || attr.IsSlice || attr.IsMap {
+			continue
+		}
+		headers = append(headers, name)
+	}
+	return headers
+}
+
 func extractRow(item interface{}, headers []string, node *l8reflect.L8Node) []string {
 	row := make([]string, len(headers))
 	v := reflect.ValueOf(item)

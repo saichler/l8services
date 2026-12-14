@@ -20,7 +20,17 @@ import (
 	"github.com/saichler/l8srlz/go/serialize/object"
 	"github.com/saichler/l8types/go/ifs"
 	"github.com/saichler/l8types/go/types/l8api"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
+)
+
+const exportPageSize = 500
+
+var (
+	limitClauseRe = regexp.MustCompile(`(?i)\s+limit\s+(\d+)`)
+	pageClauseRe  = regexp.MustCompile(`(?i)\s+page\s+\d+`)
 )
 
 func (this *CsvExport) Post(elems ifs.IElements, vnic ifs.IVNic) ifs.IElements {
@@ -29,34 +39,66 @@ func (this *CsvExport) Post(elems ifs.IElements, vnic ifs.IVNic) ifs.IElements {
 		return object.NewError("invalid csv export request type")
 	}
 
-	node, found := vnic.Resources().Introspector().NodeByTypeName(req.ModelType)
-	if !found {
-		return object.NewError("unknown model type: " + req.ModelType)
+	// Without a query: every record of ModelType (the original behavior).
+	baseText := "select * from " + req.ModelType
+	aaaId := ""
+	maxRows := 0
+	var columns []string
+	modelType := req.ModelType
+
+	// With a query: its filter, its columns, its limit, and its user.
+	if req.Query != nil && strings.TrimSpace(req.Query.Text) != "" {
+		parsed, err := object.NewFromQuery(req.Query, vnic.Resources())
+		if err != nil {
+			return object.NewError("query error: " + err.Error())
+		}
+		pe, ok := parsed.(*object.Elements)
+		if !ok || pe.PQuery() == nil {
+			return object.NewError("query error: cannot parse " + req.Query.Text)
+		}
+		pq := pe.PQuery()
+		if modelType == "" {
+			modelType = pq.RootType
+		}
+		columns = pq.Properties
+		aaaId = req.Query.AaaId
+		if lm := limitClauseRe.FindStringSubmatch(req.Query.Text); lm != nil {
+			if n, err := strconv.Atoi(lm[1]); err == nil && n > 0 {
+				maxRows = n
+			}
+		}
+		baseText = strings.TrimSpace(pageClauseRe.ReplaceAllString(limitClauseRe.ReplaceAllString(req.Query.Text, ""), ""))
 	}
 
-	headers := buildHeaders(node)
+	node, found := vnic.Resources().Introspector().NodeByTypeName(modelType)
+	if !found {
+		return object.NewError("unknown model type: " + modelType)
+	}
+
+	headers := selectHeaders(node, columns)
 	if len(headers) == 0 {
-		return object.NewError("no exportable attributes for: " + req.ModelType)
+		return object.NewError("no exportable attributes for: " + modelType)
 	}
 
 	handler, hasLocal := vnic.Resources().Services().ServiceHandler(req.ServiceName, byte(req.ServiceArea))
 
-	limit := 500
 	page := 0
 	var rows [][]string
 
 	for {
-		query := fmt.Sprintf("select * from %s limit %d page %d", req.ModelType, limit, page)
+		text := fmt.Sprintf("%s limit %d page %d", baseText, exportPageSize, page)
 
 		var resp ifs.IElements
 		if hasLocal {
-			queryElems, err := object.NewQuery(query, vnic.Resources())
+			queryElems, err := object.NewFromQuery(&l8api.L8Query{Text: text, AaaId: aaaId}, vnic.Resources())
 			if err != nil {
 				return object.NewError("query error: " + err.Error())
 			}
 			resp = handler.Get(queryElems, vnic)
+		} else if aaaId != "" {
+			resp = vnic.Request("", req.ServiceName, byte(req.ServiceArea), ifs.GET, text, 30, aaaId)
 		} else {
-			resp = vnic.Request("", req.ServiceName, byte(req.ServiceArea), ifs.GET, query, 30)
+			resp = vnic.Request("", req.ServiceName, byte(req.ServiceArea), ifs.GET, text, 30)
 		}
 
 		if resp.Error() != nil {
@@ -69,17 +111,20 @@ func (this *CsvExport) Post(elems ifs.IElements, vnic ifs.IVNic) ifs.IElements {
 		}
 
 		for _, item := range items {
+			if maxRows > 0 && len(rows) == maxRows {
+				break
+			}
 			rows = append(rows, extractRow(item, headers, node))
 		}
 
-		if len(items) < limit {
+		if len(items) < exportPageSize || (maxRows > 0 && len(rows) == maxRows) {
 			break
 		}
 		page++
 	}
 
 	csvData := buildCSV(headers, rows)
-	filename := fmt.Sprintf("%s_%s.csv", req.ModelType, time.Now().Format("2006-01-02"))
+	filename := fmt.Sprintf("%s_%s.csv", modelType, time.Now().Format("2006-01-02"))
 
 	resp := &l8api.L8CsvExportResponse{
 		CsvData:  csvData,
