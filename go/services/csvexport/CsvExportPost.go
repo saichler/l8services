@@ -48,26 +48,28 @@ func (this *CsvExport) Post(elems ifs.IElements, vnic ifs.IVNic) ifs.IElements {
 
 	// With a query: its filter, its columns, its limit, and its user.
 	if req.Query != nil && strings.TrimSpace(req.Query.Text) != "" {
-		parsed, err := object.NewFromQuery(req.Query, vnic.Resources())
-		if err != nil {
-			return object.NewError("query error: " + err.Error())
-		}
-		pe, ok := parsed.(*object.Elements)
-		if !ok || pe.PQuery() == nil {
-			return object.NewError("query error: cannot parse " + req.Query.Text)
-		}
-		pq := pe.PQuery()
-		if modelType == "" {
-			modelType = pq.RootType
-		}
-		queryColumns = pq.Properties
-		aaaId = req.Query.AaaId
+		// The limit is read from the text, then the query is parsed without its
+		// limit and page (the parser caps a limit at 1000; the export pages by itself).
 		if lm := limitClauseRe.FindStringSubmatch(req.Query.Text); lm != nil {
 			if n, err := strconv.Atoi(lm[1]); err == nil && n > 0 {
 				maxRows = n
 			}
 		}
 		baseText = strings.TrimSpace(pageClauseRe.ReplaceAllString(limitClauseRe.ReplaceAllString(req.Query.Text, ""), ""))
+		aaaId = req.Query.AaaId
+		parsed, err := object.NewFromQuery(&l8api.L8Query{Text: baseText, AaaId: aaaId}, vnic.Resources())
+		if err != nil {
+			return object.NewError("query error: " + err.Error())
+		}
+		pe, ok := parsed.(*object.Elements)
+		if !ok || pe.PQuery() == nil {
+			return object.NewError("query error: cannot parse " + baseText)
+		}
+		pq := pe.PQuery()
+		if modelType == "" {
+			modelType = pq.RootType
+		}
+		queryColumns = pq.Properties
 	}
 
 	info, err := vnic.Resources().Registry().Info(modelType)
