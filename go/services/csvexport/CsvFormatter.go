@@ -17,66 +17,40 @@ package csvexport
 
 import (
 	"fmt"
-	"github.com/saichler/l8types/go/types/l8reflect"
+	"github.com/saichler/l8utils/go/utils/flatten"
 	"reflect"
-	"sort"
 	"strings"
 	"time"
 )
 
-func buildHeaders(node *l8reflect.L8Node) []string {
-	var headers []string
-	for name, attr := range node.Attributes {
-		if attr.IsStruct || attr.IsSlice || attr.IsMap {
-			continue
-		}
-		headers = append(headers, name)
+// selectColumns returns the query's columns, in the query's order; with no
+// columns or "*", the whole flattened object.
+func selectColumns(t reflect.Type, columns []string) []*flatten.Column {
+	if len(columns) == 0 || (len(columns) == 1 && strings.TrimSpace(columns[0]) == "*") {
+		return flatten.Columns(t)
 	}
-	sort.Strings(headers)
-	return headers
+	var result []*flatten.Column
+	for _, col := range columns {
+		if c := flatten.Resolve(t, col); c != nil {
+			result = append(result, c)
+		}
+	}
+	return result
 }
 
-// selectHeaders returns the query's columns that the model can export,
-// in the query's order; with no columns, every exportable attribute.
-func selectHeaders(node *l8reflect.L8Node, columns []string) []string {
-	if len(columns) == 0 {
-		return buildHeaders(node)
-	}
-	var headers []string
-	for _, name := range columns {
-		attr, ok := node.Attributes[name]
-		if !ok || attr.IsStruct || attr.IsSlice || attr.IsMap {
+func extractRow(item interface{}, columns []*flatten.Column) []string {
+	row := make([]string, len(columns))
+	for i, col := range columns {
+		v, ok := flatten.Value(item, col)
+		if !ok {
 			continue
 		}
-		headers = append(headers, name)
-	}
-	return headers
-}
-
-func extractRow(item interface{}, headers []string, node *l8reflect.L8Node) []string {
-	row := make([]string, len(headers))
-	v := reflect.ValueOf(item)
-	if v.Kind() == reflect.Ptr {
-		v = v.Elem()
-	}
-	if v.Kind() != reflect.Struct {
-		return row
-	}
-
-	for i, header := range headers {
-		attr := node.Attributes[header]
-		if attr == nil {
-			continue
+		switch v.Kind() {
+		case reflect.Slice, reflect.Map, reflect.Array:
+			row[i] = flatten.String(v)
+		default:
+			row[i] = formatValue(v.Interface(), col.Fields[len(col.Fields)-1])
 		}
-		fieldName := attr.FieldName
-		if fieldName == "" {
-			fieldName = header
-		}
-		field := v.FieldByName(fieldName)
-		if !field.IsValid() {
-			continue
-		}
-		row[i] = formatValue(field.Interface(), header)
 	}
 	return row
 }

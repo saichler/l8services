@@ -43,7 +43,7 @@ func (this *CsvExport) Post(elems ifs.IElements, vnic ifs.IVNic) ifs.IElements {
 	baseText := "select * from " + req.ModelType
 	aaaId := ""
 	maxRows := 0
-	var columns []string
+	var queryColumns []string
 	modelType := req.ModelType
 
 	// With a query: its filter, its columns, its limit, and its user.
@@ -60,7 +60,7 @@ func (this *CsvExport) Post(elems ifs.IElements, vnic ifs.IVNic) ifs.IElements {
 		if modelType == "" {
 			modelType = pq.RootType
 		}
-		columns = pq.Properties
+		queryColumns = pq.Properties
 		aaaId = req.Query.AaaId
 		if lm := limitClauseRe.FindStringSubmatch(req.Query.Text); lm != nil {
 			if n, err := strconv.Atoi(lm[1]); err == nil && n > 0 {
@@ -70,14 +70,18 @@ func (this *CsvExport) Post(elems ifs.IElements, vnic ifs.IVNic) ifs.IElements {
 		baseText = strings.TrimSpace(pageClauseRe.ReplaceAllString(limitClauseRe.ReplaceAllString(req.Query.Text, ""), ""))
 	}
 
-	node, found := vnic.Resources().Introspector().NodeByTypeName(modelType)
-	if !found {
+	info, err := vnic.Resources().Registry().Info(modelType)
+	if err != nil {
 		return object.NewError("unknown model type: " + modelType)
 	}
 
-	headers := selectHeaders(node, columns)
-	if len(headers) == 0 {
+	columns := selectColumns(info.Type(), queryColumns)
+	if len(columns) == 0 {
 		return object.NewError("no exportable attributes for: " + modelType)
+	}
+	headers := make([]string, len(columns))
+	for i, col := range columns {
+		headers[i] = col.Path
 	}
 
 	handler, hasLocal := vnic.Resources().Services().ServiceHandler(req.ServiceName, byte(req.ServiceArea))
@@ -114,7 +118,7 @@ func (this *CsvExport) Post(elems ifs.IElements, vnic ifs.IVNic) ifs.IElements {
 			if maxRows > 0 && len(rows) == maxRows {
 				break
 			}
-			rows = append(rows, extractRow(item, headers, node))
+			rows = append(rows, extractRow(item, columns))
 		}
 
 		if len(items) < exportPageSize || (maxRows > 0 && len(rows) == maxRows) {
