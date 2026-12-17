@@ -136,6 +136,7 @@ func (this *ServiceManager) Handle(pb ifs.IElements, action ifs.Action, msg *ifs
 		return this.trManager.Run(msg, vnic)
 	}
 	resp := this.handle(h, pb, action, msg, vnic)
+	resp = this.stripSecrets(resp, action, msg, vnic)
 	scope := vnic.Resources().Security().ScopeView(vnic, resp, vnic.Resources().SysConfig().LocalUuid, msg.AAAId())
 	if scope != nil {
 		return scope
@@ -174,6 +175,9 @@ func (this *ServiceManager) TransactionHandle(pb ifs.IElements, action ifs.Actio
 	}
 	// Apply ScopeView to transactional responses (same as non-transactional path)
 	if resp.Error() == nil && action == ifs.GET {
+		// msg.Action(), not action: the GET that saves the rollback copy of a
+		// write must keep the secrets.
+		resp = this.stripSecrets(resp, msg.Action(), msg, vnic)
 		scope := vnic.Resources().Security().ScopeView(vnic, resp, vnic.Resources().SysConfig().LocalUuid, msg.AAAId())
 		if scope != nil {
 			resp = scope
