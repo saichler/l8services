@@ -36,7 +36,24 @@ func userAaaId(t *testing.T, nic ifs.IVNic) string {
 	if !ok {
 		t.Fatal("the session token did not validate")
 	}
+	// The shallow provider (no /var/loader.so) drops the aaaId from the
+	// messages it builds; this wrapper keeps it, so the request is a user's.
+	nic.Resources().Set(&userMessages{ISecurityProvider: sp})
+	t.Cleanup(func() { nic.Resources().Set(sp) })
 	return aaaId
+}
+
+// userMessages puts the request's aaaId on the messages it builds.
+type userMessages struct {
+	ifs.ISecurityProvider
+}
+
+func (this *userMessages) Message(aaaId string, vnic ifs.IVNic) (*ifs.Message, error) {
+	msg, err := this.ISecurityProvider.Message(aaaId, vnic)
+	if msg != nil {
+		msg.SetAAAId(aaaId)
+	}
+	return msg, err
 }
 
 func secretItem(id string) *testtypes.TestSecret {
