@@ -97,11 +97,13 @@ func (this *ServiceManager) Activate(sla *ifs.ServiceLevelAgreement, vnic ifs.IV
 	if sla.ServiceGroup() != "" && sla.Stateful() && sla.ServiceGroup() != sla.ServiceName() {
 		key := cacheKey(sla.ServiceName(), sla.ServiceArea())
 		this.serviceToGroup.Store(key, sla.ServiceGroup())
-		this.publishService(sla.ServiceGroup(), 0, vnic)
+		this.publishService(sla.ServiceGroup(), 0, false, vnic)
 	}
 
-	//Publish the serivce to all vnets
-	this.publishService(sla.ServiceName(), sla.ServiceArea(), vnic)
+	//Publish the serivce to all vnets. When its group already elected this node, the
+	//leader message was sent without this service, so this message tells it instead.
+	leader := this.IsLeader(sla.ServiceName(), sla.ServiceArea(), this.resources.SysConfig().LocalUuid)
+	this.publishService(sla.ServiceName(), sla.ServiceArea(), leader, vnic)
 
 	//Notify Health of service
 	e := vnic.NotifyServiceAdded([]string{sla.ServiceName()}, sla.ServiceArea())
@@ -131,8 +133,8 @@ func (this *ServiceManager) Activate(sla *ifs.ServiceLevelAgreement, vnic ifs.IV
 
 // publishService announces a service to all virtual networks and updates
 // the health status with the current service list.
-func (this *ServiceManager) publishService(serviceName string, serviceArea byte, vnic ifs.IVNic) {
-	this.sendServiceAdd(serviceName, serviceArea, false, vnic)
+func (this *ServiceManager) publishService(serviceName string, serviceArea byte, leader bool, vnic ifs.IVNic) {
+	this.sendServiceAdd([]*l8system.L8ServiceKey{serviceKeyOf(serviceName, serviceArea)}, leader, vnic)
 
 	curr := health.HealthOf(vnic.Resources().SysConfig().LocalUuid, this.resources)
 	if curr != nil {
@@ -142,12 +144,33 @@ func (this *ServiceManager) publishService(serviceName string, serviceArea byte,
 	}
 }
 
-// sendServiceAdd tells all the vnets that the service exists on this node, and
-// whether this node is its elected leader.
-func (this *ServiceManager) sendServiceAdd(serviceName string, serviceArea byte, leader bool, vnic ifs.IVNic) {
+// sendLeader tells all the vnets that this node was elected as the leader of the
+// service. For a service group, the one message has the group and all of its
+// services on this node.
+func (this *ServiceManager) sendLeader(serviceName string, serviceArea byte, vnic ifs.IVNic) {
+	services := []*l8system.L8ServiceKey{serviceKeyOf(serviceName, serviceArea)}
+	this.serviceToGroup.Range(func(key, value interface{}) bool {
+		name, area := serviceNameArea(key.(string))
+		group, groupArea := this.resolveGroup(name, area)
+		if group == serviceName && groupArea == serviceArea {
+			if _, ok := this.services.get(name, area); ok {
+				services = append(services, serviceKeyOf(name, area))
+			}
+		}
+		return true
+	})
+	this.sendServiceAdd(services, true, vnic)
+}
+
+func serviceKeyOf(serviceName string, serviceArea byte) *l8system.L8ServiceKey {
+	return &l8system.L8ServiceKey{ServiceName: serviceName, ServiceArea: int32(serviceArea)}
+}
+
+// sendServiceAdd tells all the vnets that the services exist on this node, and
+// whether this node is their elected leader.
+func (this *ServiceManager) sendServiceAdd(services []*l8system.L8ServiceKey, leader bool, vnic ifs.IVNic) {
 	serviceData := &l8system.L8ServiceData{}
-	serviceData.ServiceName = serviceName
-	serviceData.ServiceArea = int32(serviceArea)
+	serviceData.Services = services
 	serviceData.ServiceUuid = this.resources.SysConfig().LocalUuid
 	serviceData.Leader = leader
 	data := &l8system.L8SystemMessage_ServiceData{ServiceData: serviceData}
@@ -220,7 +243,7 @@ func (this *ServiceManager) TriggerElections(vnic ifs.IVNic) {
 	})
 	for k, h := range services {
 		serviceName, serviceArea := serviceNameArea(k)
-		this.publishService(serviceName, serviceArea, vnic)
+		this.publishService(serviceName, serviceArea, false, vnic)
 		time.Sleep(time.Second)
 		groupName, _ := this.resolveGroup(serviceName, serviceArea)
 		this.triggerElections(serviceName, serviceArea, groupName, h, vnic)
