@@ -132,14 +132,7 @@ func (this *ServiceManager) Activate(sla *ifs.ServiceLevelAgreement, vnic ifs.IV
 // publishService announces a service to all virtual networks and updates
 // the health status with the current service list.
 func (this *ServiceManager) publishService(serviceName string, serviceArea byte, vnic ifs.IVNic) {
-	serviceData := &l8system.L8ServiceData{}
-	serviceData.ServiceName = serviceName
-	serviceData.ServiceArea = int32(serviceArea)
-	serviceData.ServiceUuid = this.resources.SysConfig().LocalUuid
-	data := &l8system.L8SystemMessage_ServiceData{ServiceData: serviceData}
-	sysmsg := &l8system.L8SystemMessage{Action: l8system.L8SystemAction_Service_Add, Data: data}
-	sysmsg.Publish = true
-	vnic.Multicast(ifs.SysMsg, ifs.SysAreaPrimary, ifs.POST, sysmsg)
+	this.sendServiceAdd(serviceName, serviceArea, false, vnic)
 
 	curr := health.HealthOf(vnic.Resources().SysConfig().LocalUuid, this.resources)
 	if curr != nil {
@@ -147,6 +140,20 @@ func (this *ServiceManager) publishService(serviceName string, serviceArea byte,
 		hs, _ := health.HealthService(vnic.Resources())
 		hs.Patch(object.New(nil, curr), vnic)
 	}
+}
+
+// sendServiceAdd tells all the vnets that the service exists on this node, and
+// whether this node is its elected leader.
+func (this *ServiceManager) sendServiceAdd(serviceName string, serviceArea byte, leader bool, vnic ifs.IVNic) {
+	serviceData := &l8system.L8ServiceData{}
+	serviceData.ServiceName = serviceName
+	serviceData.ServiceArea = int32(serviceArea)
+	serviceData.ServiceUuid = this.resources.SysConfig().LocalUuid
+	serviceData.Leader = leader
+	data := &l8system.L8SystemMessage_ServiceData{ServiceData: serviceData}
+	sysmsg := &l8system.L8SystemMessage{Action: l8system.L8SystemAction_Service_Add, Data: data}
+	sysmsg.Publish = true
+	vnic.Multicast(ifs.SysMsg, ifs.SysAreaPrimary, ifs.POST, sysmsg)
 }
 
 // registerForReplication sets up replication for services that have it enabled,

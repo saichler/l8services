@@ -165,6 +165,7 @@ func (le *LeaderElection) handleLeaderAnnouncement(vnic ifs.IVNic, msg *ifs.Mess
 	vnic.Resources().Logger().Debug("Leader announcement from", senderUuid, "for", msg.ServiceName(), "area", msg.ServiceArea())
 
 	info.mtx.Lock()
+	becameLeader := senderUuid == localUuid && info.state != isLeader
 	// Accept the leader announcement
 	info.leaderUuid = senderUuid
 	info.lastHeartbeat = time.Now()
@@ -173,6 +174,9 @@ func (le *LeaderElection) handleLeaderAnnouncement(vnic ifs.IVNic, msg *ifs.Mess
 		vnic.Resources().Logger().Debug("I am the leader")
 		info.state = isLeader
 		info.mtx.Unlock()
+		if becameLeader {
+			le.serviceManager.sendServiceAdd(msg.ServiceName(), msg.ServiceArea(), true, vnic)
+		}
 		// Don't stop timers here - let startHeartbeat handle it
 		le.startHeartbeat(key, msg.ServiceName(), msg.ServiceArea(), vnic)
 	} else {
@@ -367,6 +371,8 @@ func (le *LeaderElection) startElection(serviceName string, serviceArea byte, vn
 
 		vnic.Resources().Logger().Debug("Elected as leader for", serviceName, "area", serviceArea)
 		vnic.Multicast(serviceName, serviceArea, ifs.LeaderAnnouncement, nil)
+		// Tell the vnets, so they send the leader's messages to this node
+		le.serviceManager.sendServiceAdd(serviceName, serviceArea, true, vnic)
 		le.startHeartbeat(key, serviceName, serviceArea, vnic)
 	} else {
 		vnic.Resources().Logger().Debug("Not becoming leader, state changed to:", currentState)
