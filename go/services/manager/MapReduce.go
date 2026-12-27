@@ -39,16 +39,18 @@ func (this *ServiceManager) MapReduce(h ifs.IServiceHandler, pb ifs.IElements, a
 	default:
 		panic("unknown action " + strconv.Itoa(int(action)))
 	}
-	results := this.PeerRequest(cMsg, vnic)
+	results := this.PeerRequest(pb, cMsg, vnic)
 	mh := h.(ifs.IMapReduceService)
 	return mh.Merge(results)
 }
 
 // PeerRequest sends a message to all participants of a service concurrently
 // and collects their responses. Returns a map of UUID to response elements.
-func (this *ServiceManager) PeerRequest(msg *ifs.Message, nic ifs.IVNic) map[string]ifs.IElements {
+// The local participant is served directly, only the others get a message.
+func (this *ServiceManager) PeerRequest(pb ifs.IElements, msg *ifs.Message, nic ifs.IVNic) map[string]ifs.IElements {
 	edges := this.GetParticipants(msg.ServiceName(), msg.ServiceArea())
 	this.resources.Logger().Debug("Edges for ", msg.ServiceName(), " area ", msg.ServiceArea(), " ", len(edges))
+	localUuid := this.resources.SysConfig().LocalUuid
 	wg := sync.WaitGroup{}
 	mtx := sync.Mutex{}
 	results := make(map[string]ifs.IElements)
@@ -56,7 +58,12 @@ func (this *ServiceManager) PeerRequest(msg *ifs.Message, nic ifs.IVNic) map[str
 	for uuid, _ := range edges {
 		go func(uuid string) {
 			defer wg.Done()
-			resp := nic.Forward(msg, uuid)
+			var resp ifs.IElements
+			if uuid == localUuid {
+				resp = this.resources.Services().Handle(pb, msg.Action(), msg, nic)
+			} else {
+				resp = nic.Forward(msg, uuid)
+			}
 			mtx.Lock()
 			results[uuid] = resp
 			mtx.Unlock()
