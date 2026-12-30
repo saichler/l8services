@@ -29,6 +29,12 @@ type ServicesMap struct {
 	services *sync.Map
 }
 
+// serviceEntry is an active service: its handler and the SLA it was activated with.
+type serviceEntry struct {
+	handler ifs.IServiceHandler
+	sla     *ifs.ServiceLevelAgreement
+}
+
 // NewServicesMap creates an empty ServicesMap with initialized sync.Map.
 func NewServicesMap() *ServicesMap {
 	newMap := &ServicesMap{}
@@ -36,10 +42,10 @@ func NewServicesMap() *ServicesMap {
 	return newMap
 }
 
-// put stores a service handler indexed by service name and area.
-func (mp *ServicesMap) put(serviceName string, serviceArea byte, handler ifs.IServiceHandler) {
-	key := serviceKey(serviceName, serviceArea)
-	mp.services.Store(key, handler)
+// put stores a service handler and its SLA, indexed by service name and area.
+func (mp *ServicesMap) put(sla *ifs.ServiceLevelAgreement, handler ifs.IServiceHandler) {
+	key := serviceKey(sla.ServiceName(), sla.ServiceArea())
+	mp.services.Store(key, &serviceEntry{handler: handler, sla: sla})
 }
 
 // get retrieves a service handler by name and area. Returns (handler, true) if found.
@@ -47,7 +53,7 @@ func (mp *ServicesMap) get(serviceName string, serviceArea byte) (ifs.IServiceHa
 	key := serviceKey(serviceName, serviceArea)
 	value, ok := mp.services.Load(key)
 	if value != nil {
-		return value.(ifs.IServiceHandler), ok
+		return value.(*serviceEntry).handler, ok
 	}
 	return nil, ok
 }
@@ -57,7 +63,7 @@ func (mp *ServicesMap) del(serviceName string, serviceArea byte) (ifs.IServiceHa
 	key := serviceKey(serviceName, serviceArea)
 	value, ok := mp.services.LoadAndDelete(key)
 	if value != nil {
-		return value.(ifs.IServiceHandler), ok
+		return value.(*serviceEntry).handler, ok
 	}
 	return nil, ok
 }
@@ -73,7 +79,7 @@ func (mp *ServicesMap) contains(serviceName string, serviceArea byte) bool {
 func (mp *ServicesMap) webServices() []ifs.IWebService {
 	result := make([]ifs.IWebService, 0)
 	mp.services.Range(func(key, value interface{}) bool {
-		svc := value.(ifs.IServiceHandler)
+		svc := value.(*serviceEntry).handler
 		if svc.WebService() != nil {
 			result = append(result, svc.WebService())
 		}

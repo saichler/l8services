@@ -85,7 +85,7 @@ func (this *ServiceManager) Activate(sla *ifs.ServiceLevelAgreement, vnic ifs.IV
 		panic(err)
 	}
 
-	this.services.put(sla.ServiceName(), sla.ServiceArea(), handler)
+	this.services.put(sla, handler)
 	modelName := ""
 	if sla.ServiceItem() != nil {
 		modelName = reflect.ValueOf(sla.ServiceItem()).Elem().Type().Name()
@@ -234,10 +234,9 @@ func (this *ServiceManager) triggerElections(serviceName string, serviceArea byt
 func (this *ServiceManager) TriggerElections(vnic ifs.IVNic) {
 	services := map[string]ifs.IServiceHandler{}
 	this.services.services.Range(func(key, value interface{}) bool {
-		h := value.(ifs.IServiceHandler)
-		_, isStateful := h.(ifs.IServiceHandlerCache)
-		if isStateful {
-			services[key.(string)] = h
+		entry := value.(*serviceEntry)
+		if entry.sla.Stateful() {
+			services[key.(string)] = entry.handler
 		}
 		return true
 	})
