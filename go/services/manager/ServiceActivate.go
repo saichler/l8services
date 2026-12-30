@@ -172,6 +172,11 @@ func (this *ServiceManager) sendServiceAdd(services []*l8system.L8ServiceKey, le
 	serviceData := &l8system.L8ServiceData{}
 	serviceData.Services = services
 	serviceData.ServiceUuid = this.resources.SysConfig().LocalUuid
+	if vnic.IsVnet() {
+		serviceData.VnetUuid = this.resources.SysConfig().LocalUuid
+	} else {
+		serviceData.VnetUuid = this.resources.SysConfig().RemoteUuid
+	}
 	serviceData.Leader = leader
 	data := &l8system.L8SystemMessage_ServiceData{ServiceData: serviceData}
 	sysmsg := &l8system.L8SystemMessage{Action: l8system.L8SystemAction_Service_Add, Data: data}
