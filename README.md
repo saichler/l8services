@@ -204,9 +204,13 @@ Without grouping, 15 endpoints with 5 services each would trigger 75 concurrent 
 
 ## Testing
 
+### Unit tests
+
+The tests are built with the `unit` tag, and `test.sh` runs them:
+
 ```bash
-cd go
-go test ./tests/...
+cd go && ./test.sh
+# Open cover.html in browser
 ```
 
 Tests use the `l8test` framework with a 4-node topology across 3 VNets. Test coverage includes:
@@ -216,16 +220,36 @@ Tests use the `l8test` framework with a 4-node topology across 3 VNets. Test cov
 - Map-Reduce with 9 participants
 - Transaction coordination (sync and async)
 - Replication counting
-- Service point deactivation
+- Service router (targets, errors and restarts)
+- Elections when VNets connect
+- Secret stripping for users' requests
+- Model keys
 - Notification delivery
 - Service manager operations
 
-Generate coverage report:
+### End-to-end tests
+
+`go/e2e` runs the same tests on a [KIND](https://kind.sigs.k8s.io/) cluster,
+with every VNet and VNic in its own pod: 3 VNets, one per worker, each with 3
+service VNics and 1 observer. It needs
+[kindctl](https://github.com/saichler/kindctl), `go` and Docker, and a checkout
+of `l8bus` next to this repository (`kindctl` clones it when it is missing).
 
 ```bash
-cd go && ./test.sh
-# Open cover.html in browser
+cd go/e2e
+kindctl test
 ```
+
+Every run creates a new cluster and removes it at the end.
+
+| Suite | Tests |
+|---|---|
+| `functional` | Transactions, service router, replication, map-reduce, elections, secrets and model keys |
+| `recovery` | Base service recovery, and base service and service router restarts |
+| `local` | Tests that need no cluster network (cache, notifiers, secret stripping). The unit test itself runs in a pod |
+
+An e2e test has the name of the unit test it duplicates. Add both together: a new
+test of the `local` suite also goes in the list in `go/e2e/Unit.go`.
 
 ## Project Structure
 
@@ -244,12 +268,15 @@ l8services/
 │   │   └── transaction/     # ACID transactions (10 files, ~834 lines)
 │   │       ├── states/      # 6-state machine
 │   │       └── requests/    # Request types
-│   ├── tests/               # 12 test files (~1,540 lines)
+│   ├── tests/               # Unit tests
+│   ├── e2e/                 # End-to-end tests on a KIND cluster
+│   │   ├── pods/            # vnet and node images, and their control API
+│   │   └── k8s/             # Deployment manifest
 │   └── vendor/              # Vendored dependencies
 └── README.md
 ```
 
-~5,900 lines of service code across 55 Go files, plus ~1,500 lines of tests across 12 test files.
+~5,900 lines of service code across 55 Go files, not counting the tests.
 
 ## License
 

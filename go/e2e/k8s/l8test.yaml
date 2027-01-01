@@ -1,0 +1,191 @@
+# The l8test topology: on every worker node a vnet, three nodes with the test
+# services and an observer node. All use the host network, as layer8 does in
+# Kubernetes: a vnic reaches the vnet of its own node at NODE_IP.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: l8test
+---
+# Resolves to the IPs of all the vnets, for them to find each other
+apiVersion: v1
+kind: Service
+metadata:
+  name: vnet
+  namespace: l8test
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: l8t-vnet
+  ports:
+    - port: 26000
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: vnet
+  namespace: l8test
+spec:
+  selector:
+    matchLabels:
+      app: l8t-vnet
+  template:
+    metadata:
+      labels:
+        app: l8t-vnet
+        l8test: vnet
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: vnet
+          image: e2e/vnet:latest
+          imagePullPolicy: Never
+          env:
+            - {name: VNET_PORT, value: "26000"}
+            - {name: CONTROL_PORT, value: "27000"}
+            - {name: DISCOVERY_DNS, value: vnet.l8test.svc.cluster.local}
+            - {name: NODE_IP, valueFrom: {fieldRef: {fieldPath: status.hostIP}}}
+            - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+          ports:
+            - {name: control, containerPort: 27000}
+          readinessProbe:
+            tcpSocket: {port: control}
+            periodSeconds: 2
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-1
+  namespace: l8test
+spec:
+  selector:
+    matchLabels:
+      app: l8t-node-1
+  template:
+    metadata:
+      labels:
+        app: l8t-node-1
+        l8test: node
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: node
+          image: e2e/node:latest
+          imagePullPolicy: Never
+          env:
+            - {name: VNET_PORT, value: "26000"}
+            - {name: CONTROL_PORT, value: "27001"}
+            - {name: SLOT, value: "1"}
+            - {name: NODE_IP, valueFrom: {fieldRef: {fieldPath: status.hostIP}}}
+            - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+          ports:
+            - {name: control, containerPort: 27001}
+          readinessProbe:
+            tcpSocket: {port: control}
+            periodSeconds: 2
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-2
+  namespace: l8test
+spec:
+  selector:
+    matchLabels:
+      app: l8t-node-2
+  template:
+    metadata:
+      labels:
+        app: l8t-node-2
+        l8test: node
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: node
+          image: e2e/node:latest
+          imagePullPolicy: Never
+          env:
+            - {name: VNET_PORT, value: "26000"}
+            - {name: CONTROL_PORT, value: "27002"}
+            - {name: SLOT, value: "2"}
+            - {name: NODE_IP, valueFrom: {fieldRef: {fieldPath: status.hostIP}}}
+            - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+          ports:
+            - {name: control, containerPort: 27002}
+          readinessProbe:
+            tcpSocket: {port: control}
+            periodSeconds: 2
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-3
+  namespace: l8test
+spec:
+  selector:
+    matchLabels:
+      app: l8t-node-3
+  template:
+    metadata:
+      labels:
+        app: l8t-node-3
+        l8test: node
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: node
+          image: e2e/node:latest
+          imagePullPolicy: Never
+          env:
+            - {name: VNET_PORT, value: "26000"}
+            - {name: CONTROL_PORT, value: "27003"}
+            - {name: SLOT, value: "3"}
+            - {name: NODE_IP, valueFrom: {fieldRef: {fieldPath: status.hostIP}}}
+            - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+          ports:
+            - {name: control, containerPort: 27003}
+          readinessProbe:
+            tcpSocket: {port: control}
+            periodSeconds: 2
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: observer
+  namespace: l8test
+spec:
+  selector:
+    matchLabels:
+      app: l8t-observer
+  template:
+    metadata:
+      labels:
+        app: l8t-observer
+        l8test: node
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: node
+          image: e2e/node:latest
+          imagePullPolicy: Never
+          env:
+            - {name: VNET_PORT, value: "26000"}
+            - {name: CONTROL_PORT, value: "27004"}
+            - {name: SLOT, value: ""}
+            - {name: NODE_IP, valueFrom: {fieldRef: {fieldPath: status.hostIP}}}
+            - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+          ports:
+            - {name: control, containerPort: 27004}
+          readinessProbe:
+            tcpSocket: {port: control}
+            periodSeconds: 2
