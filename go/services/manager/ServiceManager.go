@@ -42,6 +42,7 @@ type ServiceManager struct {
 	participantRegistry *ParticipantRegistry
 	electionDebouncer   *ElectionDebouncer
 	serviceToGroup      sync.Map // serviceKey → groupName string (only non-identity mappings)
+	elections           sync.Map // serviceKey → *electionRecord, the elections this node started
 }
 
 // NewServices creates a new ServiceManager with all required subsystems initialized.

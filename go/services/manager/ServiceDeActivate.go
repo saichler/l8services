@@ -32,6 +32,7 @@ func (this *ServiceManager) DeActivate(serviceName string, serviceArea byte, r i
 	}
 
 	defer handler.DeActivate()
+	this.elections.Delete(cacheKey(serviceName, serviceArea))
 
 	ifs.RemoveService(this.resources.SysConfig().Services, serviceName, int32(serviceArea))
 	vnic, ok := l.(ifs.IVNic)

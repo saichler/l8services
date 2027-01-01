@@ -219,6 +219,9 @@ func (this *ServiceManager) triggerElections(serviceName string, serviceArea byt
 		groupArea = 0
 	}
 
+	this.elections.Store(cacheKey(serviceName, serviceArea),
+		&electionRecord{serviceName, serviceArea, groupName, handler, vnic})
+
 	// Register as participant under the group name
 	localUuid := this.resources.SysConfig().LocalUuid
 	this.participantRegistry.RegisterParticipant(groupName, groupArea, localUuid)
