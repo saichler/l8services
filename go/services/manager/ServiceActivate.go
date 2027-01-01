@@ -237,23 +237,26 @@ func (this *ServiceManager) triggerElections(serviceName string, serviceArea byt
 	this.electionDebouncer.RequestElection(groupName, groupArea, vnic)
 }
 
-// TriggerElections re-triggers elections for all stateful services.
-// Used for recovery scenarios or when re-establishing cluster coordination.
+// TriggerElections announces all the services again, and re-triggers the
+// elections of the stateful ones. Used after a vnet link or a reconnect.
 func (this *ServiceManager) TriggerElections(vnic ifs.IVNic) {
-	services := map[string]ifs.IServiceHandler{}
+	entries := map[string]*serviceEntry{}
 	this.services.services.Range(func(key, value interface{}) bool {
-		entry := value.(*serviceEntry)
-		if entry.sla.Stateful() {
-			services[key.(string)] = entry.handler
-		}
+		entries[key.(string)] = value.(*serviceEntry)
 		return true
 	})
-	for k, h := range services {
+	for k, entry := range entries {
 		serviceName, serviceArea := serviceNameArea(k)
-		this.publishService(serviceName, serviceArea, false, vnic)
-		time.Sleep(time.Second)
 		groupName, _ := this.resolveGroup(serviceName, serviceArea)
-		this.triggerElections(serviceName, serviceArea, groupName, h, vnic)
+		if groupName != serviceName {
+			this.publishService(groupName, 0, false, vnic)
+		}
+		this.publishService(serviceName, serviceArea, false, vnic)
+		if !entry.sla.Stateful() {
+			continue
+		}
+		time.Sleep(time.Second)
+		this.triggerElections(serviceName, serviceArea, groupName, entry.handler, vnic)
 	}
 }
 
