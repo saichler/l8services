@@ -20,6 +20,7 @@ package e2e
 import (
 	"fmt"
 	urlpkg "net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -143,10 +144,49 @@ func waitForRouter(t *testing.T) bool {
 		return true
 	}
 	if !waitFor(5*time.Second, ready) {
+		t.Log(routerState())
 		t.Error("The service router test service is not ready")
 		return false
 	}
 	return true
+}
+
+// routerState describes what each service instance is missing: its leader in each
+// area, the participants it does not know, and the replica numbers of the router
+// it does not have.
+func routerState() string {
+	nodes := topo.service()
+	names := map[string]string{}
+	for i, e := range nodes {
+		names[e.uuid] = strconv.Itoa(i)
+	}
+	out := strings.Builder{}
+	for i, e := range nodes {
+		records := e.health()
+		fmt.Fprintf(&out, "\ninstance %d %s:", i, e.alias)
+		for _, area := range []byte{baseArea, transactionArea, replicationArea, routerArea} {
+			leader, participants := e.services(serviceName, area)
+			name, ok := names[leader]
+			if !ok {
+				name = "'" + leader + "'"
+			}
+			missing := []int{}
+			for n, other := range nodes {
+				if !slices.Contains(participants, other.uuid) {
+					missing = append(missing, n)
+				}
+			}
+			fmt.Fprintf(&out, " | area %d leader %s, %d participants, missing %v", area, name, len(participants), missing)
+		}
+		wrong := []int{}
+		for n, other := range nodes {
+			if records[other.uuid].Replica != strconv.Itoa(n) {
+				wrong = append(wrong, n)
+			}
+		}
+		fmt.Fprintf(&out, " | no replica number of %v", wrong)
+	}
+	return out.String()
 }
 
 // startRouterTest waits for the service and clears the counters. The returned

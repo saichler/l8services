@@ -1,6 +1,7 @@
 # The service router is not ready on KIND
 
-**Status: waiting for approval. Nothing here is implemented. The root cause is NOT established.**
+**Status: implemented (approved 2027-01-01). Phase 4, the full `go/test.sh` and `kindctl test` runs, is not complete.**
+Sections 1-6 are the plan as it was before the cause was known.
 
 Covers 13 e2e failures of the `functional` suite (2027-01-01), all `TestServiceRouter...` with
 `The service router test service is not ready`: TargetChoice, NoLeader, ReplicasInHealth, Writes,
@@ -56,3 +57,42 @@ The e2e port itself does not follow these rules, and this plan does not change t
 - TestLocationAndApproach: `_test.go` files are in `go/e2e`, not `go/tests`.
 - MainPackageMinimal: `go/e2e/pods/node/main.go` has a helper function.
 - K8sRules: the manifest uses `imagePullPolicy: Never` with `kind load`, because that is how `kindctl test` works.
+
+## 7. Root cause and fix (2027-01-01)
+
+### Root cause (confirmed)
+When two vnets link, `VNet.syncPeer` (`l8bus/go/overlay/vnet/VnetPeerSync.go`) sends the peer the services and asks for
+new elections. **It sends no health records.** After that only changes are sent, and a keep-alive does not resend a
+value that did not change. A replica number or alias set before the link therefore never reaches the other vnet.
+
+- KIND: `TestServiceRouterGet` alone failed. Workers 1 and 3 did not have each other's replica numbers. Leaders and
+  participants were complete in all four areas.
+- A late-link test on one machine: the linked vnet's record had no replica and no alias, through later keep-alives.
+- The vnets on KIND can link late because DNS discovery retries after 10 seconds. This explains why some deployments
+  are ready and others never are. This step is an inference from the code, not measured.
+
+### Fix
+In `syncPeer`, before the challenge, send the health records of the instances on this vnet to the peer (new function
+`syncPeerHealth`, one PATCH to the peer's health service). It was tried on scratch copies: the late-link test shows the
+replica and alias on both vnets, and all 50 tests of `go/tests` pass. On KIND,
+`TestServiceRouterGet` and `TestHealthOfLateLinkedVnets` pass with it.
+
+### Loop check
+Health messages were counted on 3 vnets with 9 vnics, linked late, over 2 minutes, with 2-second keep-alives and an
+instance leaving and joining. With and without the fix the traffic was alike and did not grow. Not covered: a vnet link
+that drops and connects again, and a vnet restart.
+
+### Duplication audit
+`sendHealthReport` sends all records to a new local vnic. The new function sends only this vnet's own records to a new
+vnet. Both are one health PATCH, and the selection of records differs. No extraction is needed.
+
+### Phases
+| # | Gap / Action Item | Platform | Phase |
+|---|---|---|---|
+| 1 | Send health records on a vnet link (l8bus) | Backend | 3a |
+| 2 | Late-link test in `l8services/go/tests`, and its e2e counterpart | Backend | 3b |
+| 3 | Push l8bus, because the l8services tests download it | Backend | 3c |
+| 4 | `go/test.sh` and the full `kindctl test`: the 13 router tests pass | Backend | 4 |
+
+### Known limit
+A record can still be missed if the instance connects while the link is being set up. I have not checked that window.
